@@ -12,10 +12,13 @@
 
       <div id="crosshair" class="hidden">+</div>
 
+      <!-- Blue tint shown while the player's head is underwater -->
+      <div id="underwater" class="hidden"></div>
+
       <div id="hotbar" class="hidden"></div>
 
       <div id="hint" class="hidden">
-        <div>WASD לתנועה · רווח לקפיצה · עכבר להסתכלות · קליק לכרייה</div>
+        <div>WASD לתנועה · רווח לקפיצה/שחייה · Shift לצלילה · קליק לכרייה ולדלת</div>
       </div>
 
       <!-- Left word-list panel -->
@@ -30,10 +33,30 @@
       <!-- Celebration overlay (shown on word completion) -->
       <div id="celebrate" style="display:none"></div>
 
+      <!-- Timer display (top center) -->
+      <div id="timer" class="hidden">⏱️ <span id="timer-time">00:00</span></div>
+
       <div id="start-screen">
         <div class="start-card">
           <h1>כורי האותיות ⛏️</h1>
           <p class="tag">משחק לתרגול האותיות באנגלית</p>
+
+          <div class="opt-group">
+            <div class="opt-label">רמת קושי</div>
+            <div class="seg" id="difficulty-seg">
+              <button type="button" class="seg-btn active" data-difficulty="easy">קל</button>
+              <button type="button" class="seg-btn" data-difficulty="hard">קשה</button>
+            </div>
+          </div>
+
+          <div class="opt-group">
+            <div class="opt-label">מצב משחק</div>
+            <div class="seg" id="mode-seg">
+              <button type="button" class="seg-btn active" data-mode="learning">לימוד</button>
+              <button type="button" class="seg-btn" data-mode="game">משחק</button>
+            </div>
+          </div>
+
           <ol class="rules">
             <li>הסתובבו על האי וחפשו בלוקים עם אותיות 🔡</li>
             <li>לחצו עם העכבר כדי לכרות אות ⛏️</li>
@@ -42,6 +65,22 @@
           </ol>
           <button id="start-btn">התחילו לשחק</button>
           <p class="hint-small">להפסקה: לחצו Esc</p>
+        </div>
+      </div>
+
+      <!-- End screen (Game mode): final time, name entry, leaderboard -->
+      <div id="end-screen" class="hidden">
+        <div class="start-card">
+          <div class="end-trophy">🏆</div>
+          <h1>כל המילים!</h1>
+          <p class="end-time">הזמן שלך: <span id="end-time">00:00</span></p>
+          <div class="end-save">
+            <input id="name-input" maxlength="12" placeholder="השם שלך" />
+            <button id="save-score-btn">שמירה</button>
+          </div>
+          <div class="lb-title">טבלת השיאים</div>
+          <ol id="leaderboard"></ol>
+          <button id="play-again-btn">שחקו שוב</button>
         </div>
       </div>
     </div>

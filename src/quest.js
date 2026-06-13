@@ -3,6 +3,8 @@ import { ANIMAL_WORDS } from './words.js';
 export function createQuest(inventory) {
   let idx  = 0;       // index into ANIMAL_WORDS
   let busy = false;   // locked during celebration
+  let onAllDone = null;
+  let difficulty = 'easy';   // 'easy' = letters shown · 'hard' = hidden until mined
 
   const panelEl    = document.getElementById('quest-panel');
   const progressEl = document.getElementById('word-progress');
@@ -16,15 +18,17 @@ export function createQuest(inventory) {
   function renderList() {
     const listEl = document.getElementById('quest-list');
     listEl.innerHTML = '';
-    ANIMAL_WORDS.forEach(({ word, emoji }, i) => {
+    ANIMAL_WORDS.forEach(({ word, emoji, he }, i) => {
       const el  = document.createElement('div');
       const pre = i < idx ? '✓' : i === idx ? '▶' : ' ';
+      // Hard mode shows the Hebrew name (RTL) so the speller can't read off the answer.
+      const hard = difficulty === 'hard';
       el.className = 'qi' +
         (i < idx   ? ' qi-done'    : '') +
         (i === idx ? ' qi-current' : '');
       el.innerHTML = `<span class="qi-pre">${pre}</span>`
                    + `<span class="qi-emoji">${emoji}</span>`
-                   + `<span class="qi-text">${word}</span>`;
+                   + `<span class="qi-text${hard ? ' qi-he' : ''}">${hard ? he : word}</span>`;
       listEl.appendChild(el);
     });
   }
@@ -39,7 +43,9 @@ export function createQuest(inventory) {
     const html = w.split('').map(l => {
       used[l] = (used[l] || 0) + 1;
       const on = inventory.count(l) >= used[l];
-      return `<span class="ls${on ? ' ls-on' : ''}">${l}</span>`;
+      // Easy: always show the letter. Hard: blank until that letter is mined.
+      const label = (difficulty === 'easy' || on) ? l : '';
+      return `<span class="ls${on ? ' ls-on' : ''}">${label}</span>`;
     }).join('');
     progressEl.innerHTML = html;
   }
@@ -75,6 +81,7 @@ export function createQuest(inventory) {
         progressEl.innerHTML = '';
         document.getElementById('quest-list').innerHTML =
           '<div class="qi-all-done">🏆<br>כל המילים!<br>כל הכבוד!</div>';
+        if (onAllDone) onAllDone();
       } else {
         renderList();
         renderProgress();
@@ -113,6 +120,28 @@ export function createQuest(inventory) {
 
     update() {
       if (!busy) { renderProgress(); check(); }
+    },
+
+    /** Register a callback fired once all words are completed. */
+    onComplete(cb) { onAllDone = cb; },
+
+    /** Switch difficulty ('easy' | 'hard') and re-render the UI. */
+    setDifficulty(d) {
+      difficulty = d;
+      renderList();
+      renderProgress();
+    },
+
+    /** Restart from the first word (used by "play again"). */
+    reset() {
+      idx = 0;
+      busy = false;
+      renderList();
+      renderProgress();
+    },
+
+    completed() {
+      return idx >= ANIMAL_WORDS.length;
     },
   };
 }

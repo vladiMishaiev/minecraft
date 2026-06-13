@@ -2,8 +2,32 @@ import * as THREE from 'three';
 
 const ISLAND_LIMIT = 50;
 const SEA_Y        = -0.28;   // where sea creatures swim (above water plane at -0.5)
-const SEA_MIN_R    = 36;      // inner edge of sea creature orbit ring
-const SEA_MAX_R    = 54;      // outer edge
+// Sea creatures orbit OUTSIDE the beach (world.js SAND_RADIUS = 68) so they stay in open water.
+const SEA_MIN_R    = 74;      // inner edge of sea creature orbit ring (just past the shore)
+const SEA_MAX_R    = 98;      // outer edge
+
+// Underwater world (the diver can reach ~eye -4; feet a bit lower)
+const SEAFLOOR_Y = -5.5;      // sandy bottom
+const REEF_MIN_R = 70;        // reef / flora ring around the island
+const REEF_MAX_R = 106;
+
+// Villa keep-out: walls span x∈[-7,7], z∈[-6,6] (world.js buildVilla W=7, D=6).
+// Ground/air animals stay out of this rectangle (+margin) so they don't enter the house.
+const VILLA_HX = 7, VILLA_HZ = 6, VILLA_MARGIN = 1.2;
+
+function inVilla(x, z, margin = VILLA_MARGIN) {
+  return Math.abs(x) < VILLA_HX + margin && Math.abs(z) < VILLA_HZ + margin;
+}
+
+/** Push a position out to the nearest edge of the villa rectangle along the shallowest axis. */
+function ejectFromVilla(pos) {
+  const hx = VILLA_HX + VILLA_MARGIN, hz = VILLA_HZ + VILLA_MARGIN;
+  if (Math.abs(pos.x) >= hx || Math.abs(pos.z) >= hz) return;  // already outside
+  const penX = hx - Math.abs(pos.x);   // how far inside on each axis
+  const penZ = hz - Math.abs(pos.z);
+  if (penX < penZ) pos.x = (pos.x < 0 ? -1 : 1) * hx;
+  else             pos.z = (pos.z < 0 ? -1 : 1) * hz;
+}
 let _elapsed = 0;
 let _foodSpots = [];           // set by setFoodSpots() after world build
 
@@ -638,6 +662,229 @@ function makeSeahorse() {
   return g;
 }
 
+// ── 🪼 Jellyfish (mid-water, pulsing drifter) ──────────────────────────────
+function makeJellyfish() {
+  const g    = new THREE.Group();
+  const cols = [0xff9ed8, 0xa7c7ff, 0xffc2a7, 0xc2a7ff, 0x9af2c0];
+  const col  = cols[Math.floor(Math.random() * cols.length)];
+  const bellMat = new THREE.MeshStandardMaterial({
+    color: col, transparent: true, opacity: 0.6,
+    emissive: col, emissiveIntensity: 0.3, roughness: 0.3,
+  });
+  const bell = new THREE.Mesh(box(0.7, 0.34, 0.7), bellMat); g.add(bell);
+  const dome = new THREE.Mesh(box(0.5, 0.22, 0.5), bellMat); dome.position.y = 0.24; g.add(dome);
+
+  const tMat = new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.45, roughness: 0.4 });
+  const tent = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const t = new THREE.Mesh(box(0.06, 0.7, 0.06), tMat);
+    t.position.set(Math.cos(a) * 0.18, -0.5, Math.sin(a) * 0.18);
+    g.add(t); tent.push(t);
+  }
+  g.userData.waterY = -1.6 - Math.random() * 2.2;
+  g.userData.speed  = 0.5 + Math.random() * 0.4;
+  g.userData.isSeaCreature = true;
+  g.userData.isJelly = true;
+  g.userData.bell = bell; g.userData.dome = dome; g.userData.tent = tent;
+  g.userData.pulse = Math.random() * Math.PI * 2;
+  return g;
+}
+
+// ── 🦀 Crab (scuttles on the seafloor) ─────────────────────────────────────
+function makeCrab() {
+  const g   = new THREE.Group();
+  const red = mat(0xe4503a), dk = mat(0xb83626), blk = mat(0x111111);
+  part(g, box(0.5, 0.26, 0.42), red, 0,    0,    0);      // shell
+  part(g, box(0.42, 0.1, 0.34), dk,  0,    0.14, 0);      // ridge
+  part(g, box(0.05, 0.16, 0.05), red, 0.16, 0.2, -0.12);  // eye stalks
+  part(g, box(0.05, 0.16, 0.05), red, 0.16, 0.2,  0.12);
+  part(g, box(0.08, 0.08, 0.08), blk, 0.16, 0.3, -0.12);
+  part(g, box(0.08, 0.08, 0.08), blk, 0.16, 0.3,  0.12);
+  part(g, box(0.24, 0.18, 0.18), dk, 0.34, -0.02, -0.24); // claws
+  part(g, box(0.24, 0.18, 0.18), dk, 0.34, -0.02,  0.24);
+  for (const sgn of [-1, 1])                              // legs
+    for (let i = 0; i < 3; i++)
+      part(g, box(0.06, 0.06, 0.34), dk, -0.12 + i * 0.13, -0.12, sgn * 0.3);
+  g.userData.waterY = SEAFLOOR_Y + 0.22;
+  g.userData.speed  = 0.7 + Math.random() * 0.5;
+  g.userData.isSeaCreature = true;
+  return g;
+}
+
+// ── 🥏 Stingray (glides just above the floor) ──────────────────────────────
+function makeStingray() {
+  const g   = new THREE.Group();
+  const top = mat(0x6b5b95), bel = mat(0xcbc4de), blk = mat(0x111111);
+  part(g, box(1.05, 0.12, 1.0), top, 0,  0,     0);       // wide flat body
+  part(g, box(0.72, 0.08, 0.7), bel, 0, -0.06,  0.05);    // pale belly
+  part(g, box(0.4,  0.1,  0.5), top, 0.5, 0,    0);       // front point (head, +X)
+  part(g, box(0.07, 0.07, 0.95), top, -0.7, 0,  0);       // tail (-X)
+  part(g, box(0.06, 0.06, 0.06), blk, 0.34, 0.08, -0.16); // eyes
+  part(g, box(0.06, 0.06, 0.06), blk, 0.34, 0.08,  0.16);
+  g.userData.waterY = -4.4 + Math.random() * 0.3;
+  g.userData.speed  = 1.4 + Math.random() * 0.6;
+  g.userData.isSeaCreature = true;
+  return g;
+}
+
+// ── 🐡 Pufferfish ──────────────────────────────────────────────────────────
+function makePuffer() {
+  const g    = new THREE.Group();
+  const body = mat(0xf6c445), dk = mat(0xd9a520), wht = mat(0xffffff), blk = mat(0x111111);
+  part(g, box(0.5, 0.46, 0.5), body, 0, 0, 0);
+  const spikes = [[0.32,0,0],[0,0.32,0],[0,-0.32,0],[0,0,0.32],[0,0,-0.32],
+                  [0.22,0.22,0],[0.22,-0.22,0],[0.22,0,0.22],[0.22,0,-0.22]];
+  for (const [dx, dy, dz] of spikes) part(g, box(0.12, 0.12, 0.12), dk, dx, dy, dz);
+  part(g, box(0.05, 0.09, 0.11), wht, 0.26, 0.08, -0.13);  // eyes (front +X)
+  part(g, box(0.05, 0.09, 0.11), wht, 0.26, 0.08,  0.13);
+  part(g, box(0.05, 0.06, 0.06), blk, 0.28, 0.08, -0.13);
+  part(g, box(0.05, 0.06, 0.06), blk, 0.28, 0.08,  0.13);
+  part(g, box(0.1, 0.24, 0.06), dk, -0.3, 0, 0);           // tail
+  g.userData.waterY = -2.6 - Math.random() * 1.6;
+  g.userData.speed  = 1.2 + Math.random() * 0.6;
+  g.userData.isSeaCreature = true;
+  return g;
+}
+
+// ── Reef / seafloor scenery ────────────────────────────────────────────────
+const _reef    = [];     // swaying flora (kelp, anemones) animated each frame
+let   _bubbles = null;    // rising-bubble particles
+
+function reefMat(color, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
+}
+
+function addKelp(scene, x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, SEAFLOOR_Y, z);
+  const greens = [0x2e8b57, 0x3cb371, 0x1f8a4c, 0x57c785];
+  const m = reefMat(greens[Math.floor(Math.random() * greens.length)]);
+  const segs = 5 + Math.floor(Math.random() * 5);
+  const parts = [];
+  for (let i = 0; i < segs; i++) {
+    const seg = new THREE.Mesh(box(0.18, 0.5, 0.18), m);
+    seg.position.y = 0.25 + i * 0.46;
+    seg.castShadow = true;
+    g.add(seg); parts.push(seg);
+  }
+  scene.add(g);
+  _reef.push({ kind: 'kelp', parts, phase: Math.random() * Math.PI * 2 });
+}
+
+function addCoral(scene, x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, SEAFLOOR_Y, z);
+  const corals = [0xff6f91, 0xff9671, 0xffc75f, 0xd65db1, 0x845ec2, 0x00c9a7];
+  const m = reefMat(corals[Math.floor(Math.random() * corals.length)], { roughness: 0.6 });
+  part(g, box(0.3, 0.7, 0.3), m, 0, 0.35, 0);
+  for (let b = 0; b < 4; b++) {
+    const br = part(g, box(0.15, 0.4 + Math.random() * 0.5, 0.15), m,
+      (Math.random() - 0.5) * 0.6, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 0.6);
+    br.rotation.z = (Math.random() - 0.5) * 0.9;
+    br.rotation.x = (Math.random() - 0.5) * 0.9;
+  }
+  scene.add(g);
+}
+
+function addRock(scene, x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, SEAFLOOR_Y, z);
+  const m = reefMat(0x8a8d91, { roughness: 1 });
+  for (let i = 0; i < 3; i++) {
+    const s = 0.45 + Math.random() * 0.7;
+    const rk = part(g, box(s, s * 0.7, s), m,
+      (Math.random() - 0.5) * 0.6, s * 0.32, (Math.random() - 0.5) * 0.6);
+    rk.rotation.y = Math.random() * Math.PI;
+  }
+  scene.add(g);
+}
+
+function addAnemone(scene, x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, SEAFLOOR_Y, z);
+  const cols = [0xff7eb6, 0xffa07a, 0xb19cd9, 0x7fd4c1, 0xffd36e];
+  const col  = cols[Math.floor(Math.random() * cols.length)];
+  const m = reefMat(col, { emissive: col, emissiveIntensity: 0.12, roughness: 0.5 });
+  part(g, box(0.46, 0.28, 0.46), m, 0, 0.14, 0);          // base
+  const tent = [];
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    tent.push(part(g, box(0.08, 0.55, 0.08), m, Math.cos(a) * 0.16, 0.48, Math.sin(a) * 0.16));
+  }
+  scene.add(g);
+  _reef.push({ kind: 'anemone', parts: tent, phase: Math.random() * Math.PI * 2 });
+}
+
+function addStarfish(scene, x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, SEAFLOOR_Y + 0.05, z);
+  const m = reefMat([0xff8c42, 0xff5e7e, 0xffc14d][Math.floor(Math.random() * 3)], { roughness: 0.8 });
+  part(g, box(0.3, 0.1, 0.3), m, 0, 0, 0);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const arm = part(g, box(0.5, 0.09, 0.18), m, Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28);
+    arm.rotation.y = -a;
+  }
+  g.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(g);
+}
+
+function buildBubbles(scene) {
+  const group = new THREE.Group();
+  const bMat  = new THREE.MeshStandardMaterial({ color: 0xcdf0ff, transparent: true, opacity: 0.4, roughness: 0.1 });
+  const items = [];
+  for (let i = 0; i < 40; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = REEF_MIN_R + Math.random() * (REEF_MAX_R - REEF_MIN_R);
+    const s = 0.06 + Math.random() * 0.12;
+    const b = new THREE.Mesh(box(s, s, s), bMat);
+    b.position.set(Math.cos(a) * r, SEAFLOOR_Y + Math.random() * 5, Math.sin(a) * r);
+    b.userData.baseX = b.position.x;
+    b.userData.rise  = 0.4 + Math.random() * 0.6;
+    group.add(b); items.push(b);
+  }
+  scene.add(group);
+  _bubbles = items;
+}
+
+function buildReef(scene) {
+  // Sandy seafloor
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(122, 64),
+    new THREE.MeshStandardMaterial({ color: 0xcdb98f, roughness: 1 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = SEAFLOOR_Y;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // Island underwater base — flares outward from the beach down to the floor
+  const slope = new THREE.Mesh(
+    new THREE.CylinderGeometry(64, 88, -0.5 - SEAFLOOR_Y, 48, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0xc7b487, roughness: 1, side: THREE.DoubleSide })
+  );
+  slope.position.y = (-0.5 + SEAFLOOR_Y) / 2;
+  scene.add(slope);
+
+  // Scatter flora across the reef ring (golden-angle spiral, like the trees)
+  const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+  const FLORA = 150;
+  for (let i = 0; i < FLORA; i++) {
+    const t = (i + 0.5) / FLORA;
+    const r = REEF_MIN_R + (REEF_MAX_R - REEF_MIN_R) * Math.sqrt(t);
+    const a = i * GOLDEN + 0.3;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const pick = i % 6;
+    if      (pick < 2)   addKelp(scene, x, z);
+    else if (pick === 2) addCoral(scene, x, z);
+    else if (pick === 3) addRock(scene, x, z);
+    else if (pick === 4) addAnemone(scene, x, z);
+    else                 addStarfish(scene, x, z);
+  }
+  buildBubbles(scene);
+}
+
 // ── Sea creature spawn / update ────────────────────────────────────────────
 const _sea = [];
 
@@ -648,6 +895,8 @@ function spawnSea(maker, scene, count, opts = {}) {
 
   for (let i = 0; i < count; i++) {
     const a = maker();
+    if (opts.depth !== undefined)                       // override swim depth for this school
+      a.userData.waterY = opts.depth + (Math.random() - 0.5) * (opts.depthJitter || 0);
     const angle  = baseAngle  + (i - count * 0.5) * (opts.spread || 0.10);
     const radius = baseRadius + (Math.random() - 0.5) * (opts.radiusSpread || 2.5);
     a.position.set(Math.cos(angle) * radius, a.userData.waterY, Math.sin(angle) * radius);
@@ -660,25 +909,45 @@ function spawnSea(maker, scene, count, opts = {}) {
 }
 
 export function spawnSeaAnimals(scene) {
-  // Schools of tropical fish (clownfish, blue tang, parrotfish)
-  spawnSea(makeTropicalFish.bind(null, 0xff6820, 0xffffff), scene, 4, { spread: 0.06 });
-  spawnSea(makeTropicalFish.bind(null, 0x2196f3, 0xffeb3b), scene, 3, { spread: 0.07 });
-  spawnSea(makeTropicalFish.bind(null, 0x4cdb70, 0xff80ab), scene, 3, { spread: 0.06 });
-  spawnSea(makeTropicalFish.bind(null, 0xffe000, 0x222222), scene, 3, { spread: 0.08 });
+  buildReef(scene);   // seafloor, slope, kelp, coral, rocks, anemones, starfish, bubbles
 
-  // Turtles (solitary, slow)
-  spawnSea(makeTurtle, scene, 1);
-  spawnSea(makeTurtle, scene, 1);
-  spawnSea(makeTurtle, scene, 1);
+  // Tropical fish schools, spread across depths so the whole water column is alive
+  spawnSea(makeTropicalFish.bind(null, 0xff6820, 0xffffff), scene, 4, { spread: 0.06 });                              // surface
+  spawnSea(makeTropicalFish.bind(null, 0x2196f3, 0xffeb3b), scene, 3, { spread: 0.07 });                              // surface
+  spawnSea(makeTropicalFish.bind(null, 0xff5e7e, 0xffffff), scene, 5, { spread: 0.06, depth: -1.5, depthJitter: 0.6 });
+  spawnSea(makeTropicalFish.bind(null, 0x4cdb70, 0xff80ab), scene, 5, { spread: 0.06, depth: -2.6, depthJitter: 0.8 });
+  spawnSea(makeTropicalFish.bind(null, 0xffe000, 0x222222), scene, 5, { spread: 0.08, depth: -3.7, depthJitter: 0.8 });
+  spawnSea(makeTropicalFish.bind(null, 0x00c2c7, 0x06425a), scene, 5, { spread: 0.06, depth: -4.4, depthJitter: 0.5 });
 
-  // Dolphins (fast, two pods)
+  // Turtles (solitary, slow) at a couple of depths
+  spawnSea(makeTurtle, scene, 1);
+  spawnSea(makeTurtle, scene, 1, { depth: -3.0 });
+  spawnSea(makeTurtle, scene, 1, { depth: -1.4 });
+
+  // Dolphins (fast, two pods, near the surface so they can leap)
   spawnSea(makeDolphin, scene, 2, { spread: 0.10, radiusSpread: 1.5 });
   spawnSea(makeDolphin, scene, 2, { spread: 0.10, radiusSpread: 1.5 });
 
   // Seahorses (slow, individual)
   spawnSea(makeSeahorse, scene, 1);
-  spawnSea(makeSeahorse, scene, 1);
-  spawnSea(makeSeahorse, scene, 1);
+  spawnSea(makeSeahorse, scene, 1, { depth: -3.2 });
+
+  // Jellyfish (mid-water, drifting individuals)
+  spawnSea(makeJellyfish, scene, 1, { radiusSpread: 4 });
+  spawnSea(makeJellyfish, scene, 1, { radiusSpread: 4 });
+  spawnSea(makeJellyfish, scene, 1, { radiusSpread: 4 });
+
+  // Pufferfish (mid-water)
+  spawnSea(makePuffer, scene, 2, { spread: 0.12 });
+  spawnSea(makePuffer, scene, 1);
+
+  // Stingrays (glide just above the floor)
+  spawnSea(makeStingray, scene, 1);
+  spawnSea(makeStingray, scene, 1);
+
+  // Crabs (scuttle on the seafloor)
+  spawnSea(makeCrab, scene, 2, { spread: 0.2 });
+  spawnSea(makeCrab, scene, 2, { spread: 0.2 });
 }
 
 export function updateSeaAnimals(dt) {
@@ -688,11 +957,11 @@ export function updateSeaAnimals(dt) {
     // Advance orbit angle
     ud.orbitAngle += ud.orbitAngVel * dt;
 
-    // Compute facing direction from tangent of orbit
+    // Compute facing direction from tangent of orbit (jellyfish just drift, no facing)
     const s  = Math.sign(ud.orbitAngVel);
     const dx = -s * Math.sin(ud.orbitAngle);
     const dz =  s * Math.cos(ud.orbitAngle);
-    a.rotation.y = Math.atan2(-dz, dx);
+    if (!ud.isJelly) a.rotation.y = Math.atan2(-dz, dx);
 
     // Dolphin jump
     if (ud.jumpPhase >= 0) {
@@ -709,7 +978,16 @@ export function updateSeaAnimals(dt) {
       a.position.x = Math.cos(ud.orbitAngle) * ud.orbitRadius;
       a.position.z = Math.sin(ud.orbitAngle) * ud.orbitRadius;
 
-      if (ud.jumpTimer !== undefined) {
+      if (ud.isJelly) {
+        // Pulse the bell, wave the tentacles, and drift slowly up/down
+        ud.pulse += dt * 2.2;
+        const p = (Math.sin(ud.pulse) + 1) * 0.5;            // 0..1
+        ud.bell.scale.set(1 + p * 0.18, 1 - p * 0.22, 1 + p * 0.18);
+        ud.dome.scale.set(1 + p * 0.12, 1, 1 + p * 0.12);
+        for (let i = 0; i < ud.tent.length; i++)
+          ud.tent[i].rotation.x = Math.sin(ud.pulse * 0.8 + i) * 0.25;
+        a.position.y = ud.waterY + Math.sin(_elapsed * 0.8 + ud.orbitAngle) * 0.5;
+      } else if (ud.jumpTimer !== undefined) {
         ud.jumpTimer -= dt;
         if (ud.jumpTimer <= 0) ud.jumpPhase = 0;
         a.position.y = ud.waterY + Math.sin(_elapsed * 4 + ud.orbitAngle) * 0.04;
@@ -722,15 +1000,40 @@ export function updateSeaAnimals(dt) {
       }
     }
   }
+
+  // ── Reef flora sway ────────────────────────────────────────────────────
+  for (const r of _reef) {
+    for (let i = 0; i < r.parts.length; i++) {
+      const seg = r.parts[i];
+      if (r.kind === 'kelp')
+        seg.position.x = Math.sin(_elapsed * 1.3 + r.phase + i * 0.5) * 0.06 * (i + 1);
+      else // anemone tentacles
+        seg.rotation.z = Math.sin(_elapsed * 1.6 + r.phase + i) * 0.3;
+    }
+  }
+
+  // ── Rising bubbles ─────────────────────────────────────────────────────
+  if (_bubbles) {
+    for (const b of _bubbles) {
+      b.position.y += b.userData.rise * dt;
+      b.position.x  = b.userData.baseX + Math.sin(_elapsed * 2 + b.position.y) * 0.05;
+      if (b.position.y > -0.6) b.position.y = SEAFLOOR_Y + 0.2;   // loop back to the floor
+    }
+  }
 }
 
 // ── Wander AI ─────────────────────────────────────────────────────────────
 const _all = [];
 
 function randomTarget() {
-  const angle = Math.random() * Math.PI * 2;
-  const r     = 5 + Math.random() * (ISLAND_LIMIT - 7);
-  return new THREE.Vector3(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+  let x, z;
+  do {
+    const angle = Math.random() * Math.PI * 2;
+    const r     = 5 + Math.random() * (ISLAND_LIMIT - 7);
+    x = Math.cos(angle) * r;
+    z = Math.sin(angle) * r;
+  } while (inVilla(x, z, 2));   // never aim at a spot inside the house
+  return new THREE.Vector3(x, 0, z);
 }
 
 function spawn(maker, scene, count) {
@@ -775,8 +1078,9 @@ export function updateAnimals(dt) {
     ud.wanderTimer -= dt;
     if (ud.wanderTimer <= 0) {
       // 35 % chance: head to a food spot instead of a random location
-      if (_foodSpots.length && Math.random() < 0.35) {
-        const spot = _foodSpots[Math.floor(Math.random() * _foodSpots.length)];
+      const spot = _foodSpots.length && Math.random() < 0.35
+        ? _foodSpots[Math.floor(Math.random() * _foodSpots.length)] : null;
+      if (spot && !inVilla(spot.x, spot.z)) {
         ud.target      = spot.clone();
         ud.wanderTimer = 5 + Math.random() * 7;   // linger near food
       } else {
@@ -835,9 +1139,12 @@ export function updateAnimals(dt) {
         : ud.tailRest + Math.sin(_elapsed * 2.5) * 0.25; // cat/donkey: slow sway
     }
 
-    // Island boundary
+    // Island boundary — turn back toward a fresh interior point (NOT the villa at origin)
     if (Math.sqrt(a.position.x ** 2 + a.position.z ** 2) > ISLAND_LIMIT - 1)
-      ud.target.set(0, 0, 0);
+      ud.target.copy(randomTarget());
+
+    // Keep every animal out of the house, even mid-crossing
+    ejectFromVilla(a.position);
   }
 
   // ── Animal-animal separation (prevent stacking) ────────────────────────
