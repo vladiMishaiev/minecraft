@@ -76,6 +76,13 @@ export function createInventory(hotbarEl) {
     render();
   }
 
+  /** Empty the whole inventory (used when restarting a game). */
+  function reset() {
+    counts.clear();
+    order.length = 0;
+    render();
+  }
+
   render();
-  return { add, count, hasAll, removeLetters };
+  return { add, count, hasAll, removeLetters, reset };
 }

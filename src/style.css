@@ -34,6 +34,19 @@ html, body, #game {
   z-index: 10;
 }
 
+/* Underwater tint (shown while diving below the surface) */
+#underwater {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  background:
+    radial-gradient(ellipse at center,
+      rgba(20,120,170,0.30) 0%,
+      rgba(12,90,140,0.55) 70%,
+      rgba(6,60,110,0.75) 100%);
+}
+
 #hotbar {
   position: fixed;
   bottom: 24px;
@@ -88,7 +101,8 @@ html, body, #game {
   z-index: 10;
 }
 
-#start-screen {
+#start-screen,
+#end-screen {
   position: fixed;
   inset: 0;
   display: flex;
@@ -96,11 +110,14 @@ html, body, #game {
   justify-content: center;
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
   z-index: 100;
+  overflow-y: auto;
+  padding: 24px 0;
 }
 
 .start-card {
   max-width: 480px;
   width: 90%;
+  margin: auto;   /* centers when short, scrolls from the top when taller than the viewport */
   background: rgba(255,255,255,0.06);
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 16px;
@@ -160,6 +177,180 @@ html, body, #game {
   color: #888aa8;
 }
 
+/* ── Start-screen selectors (difficulty / mode) ────────────────────────── */
+.opt-group {
+  margin-bottom: 16px;
+}
+
+.opt-label {
+  font-size: 13px;
+  color: #b8b8d4;
+  margin-bottom: 6px;
+}
+
+.seg {
+  display: flex;
+  gap: 6px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 10px;
+  padding: 4px;
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(255,255,255,0.65);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  font-family: var(--hebrew-font);
+  transition: background 0.15s, color 0.15s;
+}
+
+.seg-btn.active {
+  color: #1a1a2e;
+  background: #ffd866;
+}
+
+/* ── End screen (final time + leaderboard) ─────────────────────────────── */
+.end-trophy {
+  font-size: 56px;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.end-time {
+  font-size: 18px;
+  color: #b8b8d4;
+  margin-bottom: 20px;
+}
+
+#end-time {
+  font-family: "SF Pro Display", system-ui, sans-serif;
+  font-weight: 800;
+  color: #ffd866;
+}
+
+.end-save {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+#name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  font-size: 16px;
+  color: #fff;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 10px;
+  font-family: var(--hebrew-font);
+}
+
+#name-input::placeholder { color: rgba(255,255,255,0.35); }
+#name-input:disabled { opacity: 0.5; }
+
+#save-score-btn {
+  padding: 12px 18px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1a1a2e;
+  background: #ffd866;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: var(--hebrew-font);
+  white-space: nowrap;
+}
+
+#save-score-btn:disabled { opacity: 0.45; cursor: default; }
+
+.lb-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffd866;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+
+#leaderboard {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 4px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+.lb-rank {
+  width: 22px;
+  flex-shrink: 0;
+  font-weight: 800;
+  color: #888aa8;
+  text-align: center;
+}
+
+.lb-name {
+  flex: 1;
+  text-align: right;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-time {
+  font-family: "SF Pro Display", system-ui, sans-serif;
+  font-weight: 800;
+  color: #ffd866;
+  direction: ltr;
+}
+
+.lb-row.lb-new {
+  background: rgba(255,216,102,0.18);
+  border: 1px solid rgba(255,216,102,0.55);
+}
+
+.lb-empty {
+  padding: 14px;
+  text-align: center;
+  color: #888aa8;
+  font-size: 14px;
+}
+
+#play-again-btn {
+  width: 100%;
+  padding: 14px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #1a1a2e;
+  background: #ffd866;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: var(--hebrew-font);
+  transition: transform 0.1s;
+}
+
+#play-again-btn:hover { transform: translateY(-1px); }
+#play-again-btn:active { transform: translateY(0); }
+
 /* ── Quest panel (left side word list) ─────────────────────────────────── */
 #quest-panel {
   position: fixed;
@@ -208,6 +399,7 @@ html, body, #game {
 .qi-pre   { width: 14px; font-size: 12px; flex-shrink: 0; }
 .qi-emoji { font-size: 16px; }
 .qi-text  { flex: 1; }
+.qi-text.qi-he { direction: rtl; text-align: right; }  /* Hard-mode Hebrew name */
 
 .qi-current {
   color: #ffd866;
@@ -267,6 +459,27 @@ html, body, #game {
   color: #ffd866;
   background: rgba(255,216,102,0.16);
   border-color: rgba(255,216,102,0.65);
+}
+
+/* ── Timer display (top center) ──────────────────────────────────────────── */
+#timer {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.55);
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  z-index: 10;
+}
+
+#timer-time {
+  font-family: "SF Pro Display", system-ui, sans-serif;
+  font-weight: 800;
+  color: #ffd866;
 }
 
 /* ── Celebration overlay ────────────────────────────────────────────────── */
@@ -337,4 +550,9 @@ html, body, #game {
 
   /* Start-screen button: bigger tap target */
   #start-btn { padding: 18px; font-size: 20px; }
+
+  /* Selectors / end screen: roomier taps, shorter leaderboard */
+  .seg-btn { padding: 14px; }
+  #play-again-btn { padding: 18px; font-size: 20px; }
+  #leaderboard { max-height: 180px; }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { letterTexture, grassTexture, woodTexture, leafTexture, sandTexture, waterTexture,
          villaWallTexture, villaRoofTexture, villaFloorTexture } from './textures.js';
+import { createDoor } from './door.js';
 
 export const BLOCK = 1;
 const ISLAND_RADIUS = 52;
@@ -19,10 +20,12 @@ export function updateWater(dt) {
 export function buildWorld(scene) {
   const ground = makeGround(scene);
   const villaBlocks = buildVilla(scene);      // build villa first so trees/letters don't overlap
+  // Swinging door filling the south-wall opening (z=+6, x∈[-1,1], rows 0-1)
+  const door = createDoor(scene, { hingeX: -1.5, z: 6, width: 3, height: 2 });
   const letterBlocks = scatterLetters(scene);
   const treeColliders = buildTrees(scene);
   const eatingSpots = makeEatingSpots(scene);
-  return { ground, letterBlocks, treeColliders, eatingSpots, villaBlocks };
+  return { ground, letterBlocks, treeColliders, eatingSpots, villaBlocks, door };
 }
 
 function makeGround(scene) {

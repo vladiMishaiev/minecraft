@@ -8,6 +8,17 @@ const GROUND_Y      = 1.6;
 const PLAYER_HEIGHT = 1.6;
 const PLAYER_RADIUS = 0.32;
 
+// ── Water / swimming ───────────────────────────────────────────────────────
+const WATER_Y        = -0.5;  // matches world.js WATER_Y
+const SHORE_INNER    = 68;    // radius where the sand beach ends and water begins
+const SHORE_OUTER    = 76;    // radius where the player is fully floating
+const SWIM_SURFACE_Y = 0.1;   // camera (eye) height when floating at the surface
+const DIVE_MIN_Y     = -4.0;  // deepest the player can dive
+const SWIM_VSPEED    = 3.2;   // vertical dive / ascend speed
+const SWIM_BUOY      = 2.4;   // buoyancy ease-back rate toward the surface
+const SWIM_SPEED_MUL = 0.78;  // horizontal speed multiplier while swimming
+const MOVE_LIMIT     = 104;   // how far from centre the player may travel (lets them swim out)
+
 // ── Shared collision helpers (used by both desktop & mobile) ──────────────
 
 function xzOverlaps(pos, block) {
@@ -63,6 +74,31 @@ function applyVertical(obj, blocks, dt, velocityY) {
   return { velocityY: vy, onGround };
 }
 
+/**
+ * Vertical movement that turns into swimming once the player passes the shoreline.
+ * On land it falls back to applyVertical; over water it floats the player at the
+ * surface (with buoyancy) and lets them dive down / swim up.
+ *   up   — ascend / swim-up held   down — dive held
+ * Returns { velocityY, onGround, swimming, submerged }.
+ */
+function swimOrGround(obj, blocks, dt, velocityY, up, down) {
+  const r = Math.hypot(obj.position.x, obj.position.z);
+  if (r <= SHORE_INNER) {
+    const v = applyVertical(obj, blocks, dt, velocityY);
+    return { ...v, swimming: false, submerged: false };
+  }
+  // Float surface eases from standing height (at the shore) to the water line (offshore)
+  const t        = Math.min(1, (r - SHORE_INNER) / (SHORE_OUTER - SHORE_INNER));
+  const surfaceY = GROUND_Y * (1 - t) + SWIM_SURFACE_Y * t;
+  let y = obj.position.y;
+  if      (down) y -= SWIM_VSPEED * dt;
+  else if (up)   y += SWIM_VSPEED * dt;
+  else           y += (surfaceY - y) * Math.min(1, SWIM_BUOY * dt);   // buoyancy
+  y = Math.max(DIVE_MIN_Y, Math.min(surfaceY, y));
+  obj.position.y = y;
+  return { velocityY: 0, onGround: false, swimming: true, submerged: y < WATER_Y };
+}
+
 // ── Device detection ──────────────────────────────────────────────────────
 
 export function isMobile() {
@@ -83,7 +119,7 @@ export function createControls(camera, domElement) {
 
 function createDesktopControls(camera, domElement) {
   const controls = new PointerLockControls(camera, domElement);
-  const keys = { w: false, a: false, s: false, d: false };
+  const keys = { w: false, a: false, s: false, d: false, up: false, down: false };
   let velocityY = 0, onGround = true;
 
   document.addEventListener('keydown', (e) => {
@@ -91,15 +127,20 @@ function createDesktopControls(camera, domElement) {
     if (e.code === 'KeyA' || e.code === 'ArrowLeft')  keys.a = true;
     if (e.code === 'KeyS' || e.code === 'ArrowDown')  keys.s = true;
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
-    if (e.code === 'Space' && onGround) {
-      velocityY = JUMP_SPEED; onGround = false; e.preventDefault();
+    if (e.code === 'Space') {                 // jump on land, swim up in water
+      keys.up = true;
+      if (onGround) { velocityY = JUMP_SPEED; onGround = false; }
+      e.preventDefault();
     }
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.down = true;  // dive
   });
   document.addEventListener('keyup', (e) => {
     if (e.code === 'KeyW' || e.code === 'ArrowUp')    keys.w = false;
     if (e.code === 'KeyA' || e.code === 'ArrowLeft')  keys.a = false;
     if (e.code === 'KeyS' || e.code === 'ArrowDown')  keys.s = false;
     if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+    if (e.code === 'Space')                               keys.up = false;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.down = false;
   });
 
   const obj     = controls.getObject();
@@ -108,32 +149,34 @@ function createDesktopControls(camera, domElement) {
   const up      = new THREE.Vector3(0, 1, 0);
 
   function update(dt, blocks = [], solids = []) {
-    if (!controls.isLocked) return;
+    if (!controls.isLocked) return { swimming: false, submerged: false };
 
-    const v = applyVertical(obj, blocks, dt, velocityY);
+    const v = swimOrGround(obj, blocks, dt, velocityY, keys.up, keys.down);
     velocityY = v.velocityY; onGround = v.onGround;
 
     camera.getWorldDirection(forward);
     forward.y = 0; forward.normalize();
     right.crossVectors(forward, up).normalize();
 
+    const speed = SPEED * (v.swimming ? SWIM_SPEED_MUL : 1);
     const dx = (
       (keys.w ? forward.x : 0) + (keys.s ? -forward.x : 0) +
       (keys.d ? right.x   : 0) + (keys.a ? -right.x   : 0)
-    ) * SPEED * dt;
+    ) * speed * dt;
     const dz = (
       (keys.w ? forward.z : 0) + (keys.s ? -forward.z : 0) +
       (keys.d ? right.z   : 0) + (keys.a ? -right.z   : 0)
-    ) * SPEED * dt;
+    ) * speed * dt;
 
     obj.position.x += dx;
     if (collidesAt(obj.position, blocks, solids)) obj.position.x -= dx;
     obj.position.z += dz;
     if (collidesAt(obj.position, blocks, solids)) obj.position.z -= dz;
 
-    const limit = 58;
-    obj.position.x = Math.max(-limit, Math.min(limit, obj.position.x));
-    obj.position.z = Math.max(-limit, Math.min(limit, obj.position.z));
+    obj.position.x = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, obj.position.x));
+    obj.position.z = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, obj.position.z));
+
+    return { swimming: v.swimming, submerged: v.submerged };
   }
 
   return { controls, update };
@@ -149,6 +192,7 @@ function createMobileControls(camera, domElement) {
   let isLocked  = false;
   let yaw       = 0, pitch = 0;
   let velocityY = 0, onGround = true;
+  let swimUp    = false, swimDown = false;   // ↑ / 🤿 buttons held (swim up / dive)
   const LOOK_SENS = 0.005;
 
   const forward = new THREE.Vector3();
@@ -212,7 +256,8 @@ function createMobileControls(camera, domElement) {
   }
 
   const mineBtn  = mkBtn('⛏️', 80,  20, 72);   // bottom-right
-  const jumpBtn  = mkBtn('↑',  164, 24, 60);   // above mine
+  const jumpBtn  = mkBtn('↑',  164, 24, 60);   // above mine (jump / swim up)
+  const diveBtn  = mkBtn('🤿', 236, 24, 60);   // above jump (dive)
   const pauseBtn = mkBtn('⏸',  12,  12, 44);   // top-right corner
 
   document.body.appendChild(overlay);
@@ -225,8 +270,13 @@ function createMobileControls(camera, domElement) {
 
   jumpBtn.addEventListener('touchstart', e => {
     e.preventDefault();
+    swimUp = true;
     if (isLocked && onGround) { velocityY = JUMP_SPEED; onGround = false; }
   }, { passive: false });
+  jumpBtn.addEventListener('touchend', e => { e.preventDefault(); swimUp = false; }, { passive: false });
+
+  diveBtn.addEventListener('touchstart', e => { e.preventDefault(); swimDown = true;  }, { passive: false });
+  diveBtn.addEventListener('touchend',   e => { e.preventDefault(); swimDown = false; }, { passive: false });
 
   pauseBtn.addEventListener('touchstart', e => {
     e.preventDefault();
@@ -299,6 +349,7 @@ function createMobileControls(camera, domElement) {
       isLocked = false;
       overlay.style.display = 'none';
       joyId = null; joyDX = 0; joyDZ = 0;
+      swimUp = false; swimDown = false;
       joyBase.style.display  = 'none';
       joyThumb.style.display = 'none';
       emit('unlock');
@@ -309,30 +360,32 @@ function createMobileControls(camera, domElement) {
 
   // ── Update ──────────────────────────────────────────────────────────
   function update(dt, blocks = [], solids = []) {
-    if (!isLocked) return;
+    if (!isLocked) return { swimming: false, submerged: false };
 
     camera.rotation.y = yaw;
     camera.rotation.x = pitch;
 
-    const v = applyVertical(camera, blocks, dt, velocityY);
+    const v = swimOrGround(camera, blocks, dt, velocityY, swimUp, swimDown);
     velocityY = v.velocityY; onGround = v.onGround;
 
     camera.getWorldDirection(forward);
     forward.y = 0; forward.normalize();
     right.crossVectors(forward, up).normalize();
 
+    const speed = SPEED * (v.swimming ? SWIM_SPEED_MUL : 1);
     // joyDZ: positive = joystick pushed down = move backward
-    const dx = (-joyDZ * forward.x + joyDX * right.x) * SPEED * dt;
-    const dz = (-joyDZ * forward.z + joyDX * right.z) * SPEED * dt;
+    const dx = (-joyDZ * forward.x + joyDX * right.x) * speed * dt;
+    const dz = (-joyDZ * forward.z + joyDX * right.z) * speed * dt;
 
     camera.position.x += dx;
     if (collidesAt(camera.position, blocks, solids)) camera.position.x -= dx;
     camera.position.z += dz;
     if (collidesAt(camera.position, blocks, solids)) camera.position.z -= dz;
 
-    const limit = 58;
-    camera.position.x = Math.max(-limit, Math.min(limit, camera.position.x));
-    camera.position.z = Math.max(-limit, Math.min(limit, camera.position.z));
+    camera.position.x = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, camera.position.x));
+    camera.position.z = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, camera.position.z));
+
+    return { swimming: v.swimming, submerged: v.submerged };
   }
 
   return { controls, update };
