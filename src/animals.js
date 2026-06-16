@@ -618,6 +618,49 @@ function makeDolphin() {
   return g;
 }
 
+// ── 🐋 Whale ───────────────────────────────────────────────────────────────
+function makeWhale() {
+  const g    = new THREE.Group();
+  const top  = mat(0x44607c);   // dark slate-blue back
+  const bel  = mat(0xd8e4e8);   // pale belly
+  const pnk  = mat(0xffc2cc);
+
+  // Massive torpedo body
+  part(g, box(2.7, 0.95, 1.0), top, 0,     0,     0);
+  part(g, box(2.2, 0.42, 0.86), bel, -0.05, -0.36, 0);   // pale underside
+  // Throat pleats (humpback-style grooves)
+  for (let i = 0; i < 3; i++)
+    part(g, box(0.06, 0.34, 0.84), bel, 0.55 - i * 0.18, -0.4, 0);
+
+  // Rounded head + small eyes
+  part(g, box(0.72, 0.72, 0.9), top, 1.4, 0.06, 0);
+  eyes(g, 1.66, 0.18, 0.32, 0x1a2230, { H: 0.13 });
+
+  // Blowhole bumps on top of the head
+  part(g, box(0.1, 0.06, 0.1), top, 1.3, 0.46, -0.06);
+  part(g, box(0.1, 0.06, 0.1), top, 1.3, 0.46,  0.06);
+
+  // Small dorsal fin, set well back
+  const dorsal = part(g, box(0.16, 0.5, 0.32), top, -0.5, 0.58, 0);
+  dorsal.rotation.z = -0.18;
+
+  // Long pectoral flippers
+  const flipG = box(0.16, 0.1, 0.85);
+  const flL = part(g, flipG, top, 0.5, -0.12, -0.66); flL.rotation.x =  0.18; flL.rotation.z =  0.08;
+  const flR = part(g, flipG, top, 0.5, -0.12,  0.66); flR.rotation.x = -0.18; flR.rotation.z = -0.08;
+
+  // Broad split tail flukes (animated up/down each frame)
+  const tail = part(g, box(0.14, 0.12, 1.25), top, -1.5, 0, 0);
+
+  g.userData.waterY  = SEA_Y - 0.2;
+  g.userData.speed   = 1.8 + Math.random() * 0.6;
+  g.userData.isSeaCreature = true;
+  g.userData.bobPhase = Math.random() * Math.PI * 2;
+  g.userData.tail     = tail;
+  g.userData.tailRest = 0;     // whale tail sways gently around neutral, not a fixed lean
+  return g;
+}
+
 // ── 🦀 Seahorse ───────────────────────────────────────────────────────────
 function makeSeahorse() {
   const g    = new THREE.Group();
@@ -928,6 +971,10 @@ export function spawnSeaAnimals(scene) {
   spawnSea(makeDolphin, scene, 2, { spread: 0.10, radiusSpread: 1.5 });
   spawnSea(makeDolphin, scene, 2, { spread: 0.10, radiusSpread: 1.5 });
 
+  // Whales (slow, solitary giants, drifting near the surface)
+  spawnSea(makeWhale, scene, 1, { radiusSpread: 4 });
+  spawnSea(makeWhale, scene, 1, { radiusSpread: 4 });
+
   // Seahorses (slow, individual)
   spawnSea(makeSeahorse, scene, 1);
   spawnSea(makeSeahorse, scene, 1, { depth: -3.2 });
@@ -999,6 +1046,9 @@ export function updateSeaAnimals(dt) {
         a.position.y = ud.waterY;
       }
     }
+
+    // Whale tail fluke sway
+    if (ud.tail) ud.tail.rotation.z = Math.sin(_elapsed * 1.4 + ud.orbitAngle) * 0.18;
   }
 
   // ── Reef flora sway ────────────────────────────────────────────────────

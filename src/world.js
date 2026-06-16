@@ -11,10 +11,16 @@ const WATER_Y       = -0.5; // world height of water surface
 
 // Exported so main.js can animate the UV scroll each frame
 let _waterTex = null;
+let _poolWaterTex = null;
 export function updateWater(dt) {
-  if (!_waterTex) return;
-  _waterTex.offset.x += dt * 0.018;
-  _waterTex.offset.y += dt * 0.011;
+  if (_waterTex) {
+    _waterTex.offset.x += dt * 0.018;
+    _waterTex.offset.y += dt * 0.011;
+  }
+  if (_poolWaterTex) {
+    _poolWaterTex.offset.x += dt * 0.012;
+    _poolWaterTex.offset.y += dt * 0.008;
+  }
 }
 
 export function buildWorld(scene) {
@@ -22,10 +28,57 @@ export function buildWorld(scene) {
   const villaBlocks = buildVilla(scene);      // build villa first so trees/letters don't overlap
   // Swinging door filling the south-wall opening (z=+6, x∈[-1,1], rows 0-1)
   const door = createDoor(scene, { hingeX: -1.5, z: 6, width: 3, height: 2 });
+  buildPool(scene);
   const letterBlocks = scatterLetters(scene);
   const treeColliders = buildTrees(scene);
   const eatingSpots = makeEatingSpots(scene);
   return { ground, letterBlocks, treeColliders, eatingSpots, villaBlocks, door };
+}
+
+// ── Small pool (west of the villa) ──────────────────────────────────────
+function buildPool(scene) {
+  const PX = -11, PZ = 1;     // pool centre — clear of the villa wall (x=-7) and the letter ring (r≥15)
+  const PW = 2.6, PD = 1.9;   // half-width / half-depth of the water surface
+
+  // Sand-colored tiled coping (raised lip around the pool)
+  const coping = new THREE.Mesh(
+    new THREE.BoxGeometry(PW * 2 + 0.7, 0.12, PD * 2 + 0.7),
+    new THREE.MeshStandardMaterial({ color: 0xe7ded0, roughness: 0.7 })
+  );
+  coping.position.set(PX, 0.0, PZ);
+  coping.receiveShadow = true;
+  scene.add(coping);
+
+  // Sunken basin (pale tile walls visible just below the coping)
+  const basin = new THREE.Mesh(
+    new THREE.BoxGeometry(PW * 2, 0.5, PD * 2),
+    new THREE.MeshStandardMaterial({ color: 0xbfe3ee, roughness: 0.5 })
+  );
+  basin.position.set(PX, -0.25, PZ);
+  scene.add(basin);
+
+  // Animated water surface, reusing the ocean's water texture at a smaller tile scale
+  _poolWaterTex = waterTexture();
+  _poolWaterTex.repeat.set(4, 3);
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(PW * 2 - 0.25, PD * 2 - 0.25),
+    new THREE.MeshStandardMaterial({
+      map: _poolWaterTex, color: 0x39b8d6, roughness: 0.08, metalness: 0.15,
+      transparent: true, opacity: 0.9,
+    })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(PX, -0.06, PZ);
+  scene.add(water);
+
+  // Two small entry steps on the south edge
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0xe7ded0, roughness: 0.7 });
+  for (let i = 0; i < 2; i++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 0.5), stepMat);
+    step.position.set(PX, -0.06 - i * 0.18, PZ + PD - 0.3 - i * 0.45);
+    step.receiveShadow = true;
+    scene.add(step);
+  }
 }
 
 function makeGround(scene) {
@@ -347,6 +400,10 @@ function buildVilla(scene) {
   );
   chain.position.set(0, H - 0.82 - (H - 0.82) / 2, TZ);
   scene.add(chain);
+  // Real light source so the chandelier actually brightens the room
+  const chandLight = new THREE.PointLight(0xffd27a, 1.4, 11, 2);
+  chandLight.position.set(0, H - 0.85, TZ);
+  scene.add(chandLight);
 
   // ── Fireplace (centre of north wall) ──────────────────────────────────
   const FZ = -D + 0.38;
@@ -364,6 +421,10 @@ function buildVilla(scene) {
     new THREE.MeshStandardMaterial({ color: 0xffdd00, emissive: 0xffcc00, emissiveIntensity: 1.6, roughness: 0.4 }));
   fl2.position.set(0, 0.275 + 0.12, FZ + 0.04);
   scene.add(fl2);
+  // Warm flicker-toned light source from the firebox
+  const fireLight = new THREE.PointLight(0xff7a33, 0.9, 7, 2);
+  fireLight.position.set(0, 0.6, FZ + 0.6);
+  scene.add(fireLight);
   // Decorative items on mantel shelf
   deco(0.22, 0.42, 0.22, 0x8fbccc, -0.9, 2.62, FZ - 0.2, 0.1);  // blue vase left
   deco(0.22, 0.42, 0.22, 0x8fbccc,  0.9, 2.62, FZ - 0.2, 0.1);  // blue vase right
@@ -382,11 +443,56 @@ function buildVilla(scene) {
         new THREE.BoxGeometry(0.22, 0.58, 0.20),
         new THREE.MeshStandardMaterial({ color: bookCols[bci++ % bookCols.length], roughness: 0.88 })
       );
-      book.position.set(-(W - 1.04), byt + 0.29, bz);
+      book.position.set(-(W - 1.62), byt + 0.29, bz);
       book.castShadow = true;
       scene.add(book);
     }
   }
+
+  // ── Bed with nightstand + night lamp (north end of west wall) ──────────
+  const BZ = -D + 1.6;   // bed centre z, tucked in the NW corner away from the window/bookshelf
+  const bedX = -(W - 1.7);
+  deco(1.3, 0.34, 2.0, 0x6b4226, bedX, 0,    BZ);             // bed frame/base
+  deco(1.16, 0.20, 1.86, 0xf5f0e6, bedX, 0.34, BZ);           // mattress
+  deco(1.16, 0.14, 0.42, 0x6fa8dc, bedX, 0.54, BZ + 0.55);    // blanket (foot end)
+  deco(1.16, 0.06, 1.0,  0xfafafa, bedX, 0.54, BZ - 0.30);    // top sheet (head end, under pillow)
+  deco(0.9,  0.16, 0.4,  0xff9aa2, bedX, 0.60, BZ - 0.75);    // pillow
+  // Headboard (against the wall, at the head/-z end of the bed)
+  deco(1.3, 0.62, 0.12, 0x6b4226, bedX, 0.34, BZ - 1.06);
+
+  // Nightstand + lamp, beside the bed (toward the room, +z side)
+  const nsX = bedX, nsZ = BZ + 1.25;
+  deco(0.46, 0.46, 0.46, 0x7b5c3c, nsX, 0, nsZ);              // nightstand box
+  deco(0.10, 0.05, 0.10, 0x333333, nsX, 0.46, nsZ);           // lamp base
+  deco(0.035, 0.30, 0.035, 0xdddddd, nsX, 0.51, nsZ);         // lamp pole
+  const shade = new THREE.Mesh(
+    new THREE.ConeGeometry(0.20, 0.22, 12, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0xfff3c4, emissive: 0xffdd88, emissiveIntensity: 0.65,
+      roughness: 0.5, side: THREE.DoubleSide,
+    })
+  );
+  shade.position.set(nsX, 0.46 + 0.30 + 0.12, nsZ);
+  scene.add(shade);
+  const lampLight = new THREE.PointLight(0xffdd99, 1.0, 5, 2);
+  lampLight.position.set(nsX, 0.46 + 0.30 + 0.05, nsZ);
+  scene.add(lampLight);
+
+  // ── TV + media console (east interior wall, south of the window) ──────
+  const tvZ = 3.1;
+  const tvFaceX = W - 1.18;   // matches the bookshelf's offset from the wall, mirrored
+  deco(0.42, 0.58, 1.7, 0x5a4530, tvFaceX, 0, tvZ);           // low wooden console
+  const tvScreen = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.95, 1.62),
+    new THREE.MeshStandardMaterial({
+      color: 0x10151a, roughness: 0.25, metalness: 0.4,
+      emissive: 0x1c4060, emissiveIntensity: 0.45,
+    })
+  );
+  tvScreen.position.set(tvFaceX - 0.34, 1.10, tvZ);
+  tvScreen.castShadow = true;
+  scene.add(tvScreen);
+  deco(0.04, 1.03, 1.70, 0x161616, tvFaceX - 0.30, 0.62, tvZ); // thin black bezel/frame
 
   // ── Potted plants (SW and SE inside corners) ───────────────────────────
   function plant(px, pz) {
